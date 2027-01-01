@@ -9,7 +9,7 @@ import type { Exercise, Lesson } from './data/types'
 
 const units = [...unitsA, ...unitsB, ...unitsC]
 const allLessons = units.flatMap(u => u.lessons)
-const VERSION = 'v1.2'
+const VERSION = 'v1.3'
 
 interface Progress {
   completed: string[]
@@ -54,6 +54,39 @@ type View =
   | { name: 'home' } | { name: 'guide' } | { name: 'vocab' }
   | { name: 'topic'; id: string } | { name: 'cards'; id: string } | { name: 'account' }
   | { name: 'lesson'; lesson: Lesson; practice: boolean }
+
+
+/** Mascota propia: una ñ verde con ojos (sin imitar a ningún búho). */
+function Mascot({ size = 40 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true" className="mascot">
+      <ellipse cx="50" cy="56" rx="42" ry="40" fill="#58cc02" />
+      <ellipse cx="50" cy="88" rx="30" ry="8" fill="#46a302" opacity=".45" />
+      <path d="M28 22 q11 -12 22 0 q11 12 22 0" fill="none" stroke="#ffc800" strokeWidth="9" strokeLinecap="round" />
+      <circle cx="36" cy="48" r="11" fill="#fff" /><circle cx="64" cy="48" r="11" fill="#fff" />
+      <circle cx="38" cy="50" r="5.5" fill="#3c3c3c" /><circle cx="62" cy="50" r="5.5" fill="#3c3c3c" />
+      <circle cx="40" cy="48" r="1.8" fill="#fff" /><circle cx="64" cy="48" r="1.8" fill="#fff" />
+      <ellipse cx="24" cy="64" rx="7" ry="4.5" fill="#ff9600" opacity=".65" />
+      <ellipse cx="76" cy="64" rx="7" ry="4.5" fill="#ff9600" opacity=".65" />
+      <path d="M38 68 q12 10 24 0" fill="none" stroke="#3c3c3c" strokeWidth="5" strokeLinecap="round" />
+      <text x="50" y="90" textAnchor="middle" fontSize="26" fontWeight="900" fill="#fff">ñ</text>
+    </svg>
+  )
+}
+const Icon = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d={d} fill="currentColor" /></svg>
+)
+const ICONS = {
+  route: 'M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z',
+  book: 'M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM9 4h2v6l-1-.75L9 10z',
+  cards: 'M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 3h10v2H7zm0 4h7v2H7z',
+  user: 'M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z',
+  flame: 'M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14a8 8 0 0 0 16 0C20 8 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z',
+  gem: 'M12 2 2 9l10 13L22 9zm0 3.1L18.9 9H5.1zM12 18.6 6.2 11h11.6z',
+  check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
+  lock: 'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-6 9a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm3.1-9H8.9V6a3.1 3.1 0 0 1 6.2 0z',
+  star: 'm12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21 7 14.2 2 9.3l6.9-1z',
+}
 
 export default function App() {
   const [progress, setProgress] = useState<Progress>(load)
@@ -158,12 +191,12 @@ export default function App() {
     <div className="app">
       <header>
         <button className="brand" onClick={() => setView({ name: 'home' })}>
-          <span className="brand-mark">ñ</span> Espolingo <small>{VERSION}</small>
+          <Mascot size={38} /> Espolingo <small>{VERSION}</small>
         </button>
         <div className="stats">
-          <span title="Racha de días">{progress.streak} días</span>
-          <span title="Puntos de experiencia">{progress.xp} XP</span>
-          <span className="sync" title={syncNote || undefined}>{
+          <span className="pill pill-streak" title="Racha de días"><Icon d={ICONS.flame} />{progress.streak}</span>
+          <span className="pill pill-xp" title="Puntos de experiencia"><Icon d={ICONS.gem} />{progress.xp}</span>
+          <span className="pill pill-sync sync" title={syncNote || undefined}>{
             !supabaseConfigured ? 'Local'
             : !user ? 'Sin cuenta'
             : sync === 'syncing' ? 'Sincronizando…'
@@ -175,6 +208,7 @@ export default function App() {
       {view.name === 'home' && (
         <main>
           <section className="hero">
+            <div className="hero-mascot"><Mascot size={92} /><div className="bubble">¡Vamos a por la ñ perfecta!</div></div>
             <h1>Mejora tu español, lección a lección</h1>
             <p>Ortografía, acentuación, gramática, puntuación y vocabulario preciso. {user
               ? 'Tu progreso se sincroniza con tu cuenta en todos tus navegadores.'
@@ -184,22 +218,29 @@ export default function App() {
             <div className="bar"><div style={{ width: `${pct}%` }} /></div>
             <p className="muted">{progress.completed.length} de {allLessons.length} lecciones · {pct} % de la ruta</p>
           </section>
-          {units.map(unit => (
+          {units.map((unit, ui) => (
             <section key={unit.id} className="unit">
-              <h2>{unit.title}</h2>
-              <p className="muted">{unit.description}</p>
-              <div className="lessons">
-                {unit.lessons.map(lesson => {
+              <div className={`unit-band band-${ui % 6}`}>
+                <h2>{unit.title}</h2>
+                <p>{unit.description}</p>
+              </div>
+              <div className="path">
+                {unit.lessons.map((lesson, li) => {
                   const done = progress.completed.includes(lesson.id)
                   const open = unlocked(lesson)
+                  const current = open && !done
+                  const offset = [0, -64, -92, -64, 0, 64, 92, 64][(ui * 3 + li) % 8]
                   return (
-                    <button key={lesson.id} className={`lesson ${done ? 'done' : ''}`} disabled={!open}
-                      onClick={() => setView({ name: 'lesson', lesson, practice: false })}>
-                      <span className="lesson-state">{done ? 'Hecha' : open ? 'Empezar' : 'Bloqueada'}</span>
-                      <strong>{lesson.title}</strong>
-                      <span className="muted">{lesson.goal}</span>
-                      <span className="muted">{lesson.exercises.length} ejercicios · 20 XP</span>
-                    </button>
+                    <div key={lesson.id} className="node-wrap" style={{ transform: `translateX(${offset}px)` }}>
+                      {current && <span className="start-bubble">¡Empieza!</span>}
+                      <button className={`node ${done ? 'done' : current ? 'current' : 'locked'}`} disabled={!open}
+                        aria-label={`${lesson.title}. ${done ? 'Hecha' : open ? 'Empezar' : 'Bloqueada'}. ${lesson.goal}`}
+                        onClick={() => setView({ name: 'lesson', lesson, practice: false })}>
+                        <Icon d={done ? ICONS.check : open ? ICONS.star : ICONS.lock} />
+                      </button>
+                      <strong className="node-title">{lesson.title}</strong>
+                      <span className="muted node-meta">{lesson.exercises.length} ejercicios · 20 XP</span>
+                    </div>
                   )
                 })}
               </div>
@@ -275,13 +316,13 @@ export default function App() {
 
       <nav>
         <button className={view.name === 'home' || view.name === 'lesson' ? 'active' : ''}
-          onClick={() => setView({ name: 'home' })}>Ruta</button>
+          onClick={() => setView({ name: 'home' })}><Icon d={ICONS.route} /><span>Ruta</span></button>
         <button className={view.name === 'guide' || view.name === 'topic' ? 'active' : ''}
-          onClick={() => setView({ name: 'guide' })}>Guía</button>
+          onClick={() => setView({ name: 'guide' })}><Icon d={ICONS.book} /><span>Guía</span></button>
         <button className={view.name === 'vocab' || view.name === 'cards' ? 'active' : ''}
-          onClick={() => setView({ name: 'vocab' })}>Vocabulario</button>
+          onClick={() => setView({ name: 'vocab' })}><Icon d={ICONS.cards} /><span>Vocabulario</span></button>
         <button className={view.name === 'account' ? 'active' : ''}
-          onClick={() => setView({ name: 'account' })}>Cuenta</button>
+          onClick={() => setView({ name: 'account' })}><Icon d={ICONS.user} /><span>Cuenta</span></button>
       </nav>
     </div>
   )
@@ -310,7 +351,7 @@ function Session({ lesson, practice, onFinish, onExit }:
 
   if (done) return (
     <main className="center">
-      <h1>Lección completada</h1>
+      <Mascot size={110} /><h1>¡Lección completada!</h1>
       <p>{mistakes === 0 ? 'Sin fallos. Bonus de 5 XP.' : `${mistakes} fallo${mistakes > 1 ? 's' : ''}.`}</p>
       <button className="primary" onClick={onExit}>Volver</button>
     </main>
