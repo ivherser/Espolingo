@@ -6,7 +6,7 @@ desbloqueo secuencial, ejercicios con corrección inmediata y explicación,
 corazones, racha diaria, XP, guía de gramática con práctica sin corazones y
 vocabulario con tarjetas de repetición espaciada.
 
-## Contenido (v1.2)
+## Contenido (v1.3)
 
 - 6 unidades × 3 lecciones = 18 lecciones, 9 ejercicios por lección (162 en total).
 - Temas: acentuación, ortografía (b/v, g/j, h, ll/y, c/s/z/x, mayúsculas),
