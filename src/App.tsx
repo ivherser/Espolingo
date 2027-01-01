@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { supabase, supabaseConfigured, fetchProgress, saveProgress, friendlyError, type User } from './services/supabase'
 import { unitsA } from './data/units-a'
 import { unitsB } from './data/units-b'
 import { unitsC } from './data/units-c'
@@ -8,7 +9,7 @@ import type { Exercise, Lesson } from './data/types'
 
 const units = [...unitsA, ...unitsB, ...unitsC]
 const allLessons = units.flatMap(u => u.lessons)
-const VERSION = 'v1.1'
+const VERSION = 'v1.2'
 
 interface Progress {
   completed: string[]
@@ -16,8 +17,32 @@ interface Progress {
   streak: number
   lastDay: string
   srs: Record<string, { due: string; interval: number }>
+  updatedAt?: string
 }
 const empty: Progress = { completed: [], xp: 0, streak: 0, lastDay: '', srs: {} }
+
+/**
+ * Fusión sin pérdida al iniciar sesión: lecciones completadas se unen,
+ * XP se queda con el mayor, racha con la del día más reciente y cada
+ * tarjeta con el repaso más avanzado. Así ningún navegador pisa al otro.
+ */
+function mergeProgress(a: Progress, b: Progress): Progress {
+  const srs: Progress['srs'] = { ...a.srs }
+  for (const [id, card] of Object.entries(b.srs)) {
+    const prev = srs[id]
+    if (!prev || card.due > prev.due || (card.due === prev.due && card.interval > prev.interval)) srs[id] = card
+  }
+  const later = b.lastDay > a.lastDay ? b : a
+  return {
+    completed: [...new Set([...a.completed, ...b.completed])],
+    xp: Math.max(a.xp, b.xp),
+    streak: a.lastDay === b.lastDay ? Math.max(a.streak, b.streak) : later.streak,
+    lastDay: later.lastDay,
+    srs,
+    updatedAt: new Date().toISOString(),
+  }
+}
+const asProgress = (raw: unknown): Progress => ({ ...empty, ...(raw as Partial<Progress> ?? {}) })
 const today = () => new Date().toISOString().slice(0, 10)
 
 function load(): Progress {
@@ -27,20 +52,78 @@ function load(): Progress {
 
 type View =
   | { name: 'home' } | { name: 'guide' } | { name: 'vocab' }
-  | { name: 'topic'; id: string } | { name: 'cards'; id: string }
+  | { name: 'topic'; id: string } | { name: 'cards'; id: string } | { name: 'account' }
   | { name: 'lesson'; lesson: Lesson; practice: boolean }
 
 export default function App() {
   const [progress, setProgress] = useState<Progress>(load)
   const [view, setView] = useState<View>({ name: 'home' })
+  const [user, setUser] = useState<User | null>(null)
+  const [sync, setSync] = useState<'local' | 'syncing' | 'saved' | 'offline'>(
+    supabaseConfigured ? 'local' : 'local')
+  const [syncNote, setSyncNote] = useState('')
+  const progressRef = useRef(progress)
+  progressRef.current = progress
+  const hydratedFor = useRef<string | null>(null)
+  const lastSaved = useRef('')
 
   useEffect(() => { localStorage.setItem('espolingo', JSON.stringify(progress)) }, [progress])
 
+  // Sesión persistente: se recupera al recargar y se escucha cada cambio.
+  useEffect(() => {
+    if (!supabaseConfigured) return
+    const { data } = supabase().auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+      if (!session?.user) { hydratedFor.current = null; setSync('local'); setSyncNote('') }
+    })
+    return () => data.subscription.unsubscribe()
+  }, [])
+
+  // Al iniciar sesión: cargar de Supabase y fusionar con lo local sin perder nada.
+  useEffect(() => {
+    if (!user || hydratedFor.current === user.id) return
+    hydratedFor.current = user.id
+    setSync('syncing')
+    ;(async () => {
+      try {
+        const remote = await fetchProgress(user.id)
+        const merged = remote
+          ? mergeProgress(progressRef.current, asProgress(remote.progress))
+          : { ...progressRef.current, updatedAt: new Date().toISOString() }
+        lastSaved.current = JSON.stringify(merged)
+        setProgress(merged)
+        await saveProgress(user.id, merged)
+        setSync('saved'); setSyncNote('')
+      } catch (e) {
+        hydratedFor.current = null
+        setSync('offline'); setSyncNote(e instanceof Error ? e.message : 'Sin conexión')
+      }
+    })()
+  }, [user])
+
+  // Guardado con debounce tras cada cambio, con localStorage como caché.
+  useEffect(() => {
+    if (!user || hydratedFor.current !== user.id) return
+    const json = JSON.stringify(progress)
+    if (json === lastSaved.current) return
+    setSync('syncing')
+    const t = setTimeout(async () => {
+      try {
+        await saveProgress(user.id, progressRef.current)
+        lastSaved.current = JSON.stringify(progressRef.current)
+        setSync('saved'); setSyncNote('')
+      } catch (e) {
+        setSync('offline'); setSyncNote(e instanceof Error ? e.message : 'Sin conexión')
+      }
+    }, 1200)
+    return () => clearTimeout(t)
+  }, [progress, user])
+
   const touchStreak = (p: Progress): Progress => {
     const t = today()
-    if (p.lastDay === t) return p
+    if (p.lastDay === t) return { ...p, updatedAt: new Date().toISOString() }
     const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
-    return { ...p, lastDay: t, streak: p.lastDay === yesterday ? p.streak + 1 : 1 }
+    return { ...p, lastDay: t, streak: p.lastDay === yesterday ? p.streak + 1 : 1, updatedAt: new Date().toISOString() }
   }
 
   const finishLesson = (lesson: Lesson, mistakes: number, practice: boolean) => {
@@ -80,6 +163,12 @@ export default function App() {
         <div className="stats">
           <span title="Racha de días">{progress.streak} días</span>
           <span title="Puntos de experiencia">{progress.xp} XP</span>
+          <span className="sync" title={syncNote || undefined}>{
+            !supabaseConfigured ? 'Local'
+            : !user ? 'Sin cuenta'
+            : sync === 'syncing' ? 'Sincronizando…'
+            : sync === 'offline' ? 'Sin conexión'
+            : 'Guardado'}</span>
         </div>
       </header>
 
@@ -87,7 +176,11 @@ export default function App() {
         <main>
           <section className="hero">
             <h1>Mejora tu español, lección a lección</h1>
-            <p>Ortografía, acentuación, gramática, puntuación y vocabulario preciso. Sin cuenta: tu progreso se guarda solo en este dispositivo.</p>
+            <p>Ortografía, acentuación, gramática, puntuación y vocabulario preciso. {user
+              ? 'Tu progreso se sincroniza con tu cuenta en todos tus navegadores.'
+              : supabaseConfigured
+                ? 'Estás en modo local, sin cuenta: crea una en Cuenta para ver lo mismo en todos tus navegadores.'
+                : 'Modo local, sin cuenta: tu progreso se guarda solo en este dispositivo.'}</p>
             <div className="bar"><div style={{ width: `${pct}%` }} /></div>
             <p className="muted">{progress.completed.length} de {allLessons.length} lecciones · {pct} % de la ruta</p>
           </section>
@@ -176,6 +269,10 @@ export default function App() {
           onExit={() => setView(view.practice ? { name: 'guide' } : { name: 'home' })} />
       )}
 
+      {view.name === 'account' && (
+        <Account user={user} sync={sync} syncNote={syncNote} />
+      )}
+
       <nav>
         <button className={view.name === 'home' || view.name === 'lesson' ? 'active' : ''}
           onClick={() => setView({ name: 'home' })}>Ruta</button>
@@ -183,6 +280,8 @@ export default function App() {
           onClick={() => setView({ name: 'guide' })}>Guía</button>
         <button className={view.name === 'vocab' || view.name === 'cards' ? 'active' : ''}
           onClick={() => setView({ name: 'vocab' })}>Vocabulario</button>
+        <button className={view.name === 'account' ? 'active' : ''}
+          onClick={() => setView({ name: 'account' })}>Cuenta</button>
       </nav>
     </div>
   )
@@ -336,6 +435,82 @@ function Cards({ topicId, progress, rate, back }:
           ))}
         </div>
       )}
+    </main>
+  )
+}
+
+
+function Account({ user, sync, syncNote }:
+  { user: User | null; sync: string; syncNote: string }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [mode, setMode] = useState<'in' | 'up'>('in')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  if (!supabaseConfigured) return (
+    <main>
+      <h1>Cuenta</h1>
+      <p>Modo local, sin cuenta: esta copia no tiene configurado Supabase
+        (faltan VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY), así que tu
+        progreso se guarda solo en este dispositivo.</p>
+    </main>
+  )
+
+  if (user) return (
+    <main>
+      <h1>Tu cuenta</h1>
+      <p>Has iniciado sesión como <strong>{user.email}</strong>.</p>
+      <p className="muted">Tu progreso se guarda en tu cuenta y se ve igual
+        en todos tus navegadores. Estado: {
+          sync === 'syncing' ? 'sincronizando…' : sync === 'offline' ? 'sin conexión' : 'guardado'}.</p>
+      {syncNote && <p className="feedback bad">{syncNote}</p>}
+      <button className="primary" disabled={busy} onClick={async () => {
+        setBusy(true); await supabase().auth.signOut(); setBusy(false)
+      }}>Cerrar sesión</button>
+      <p className="muted">Al cerrar sesión vuelves a modo local en este
+        navegador; tu cuenta y tu progreso guardado no se borran.</p>
+    </main>
+  )
+
+  const submit = async () => {
+    setBusy(true); setMsg('')
+    try {
+      if (mode === 'up') {
+        const { data, error } = await supabase().auth.signUp({ email, password })
+        if (error) throw error
+        if (!data.session) setMsg('Cuenta creada. Revisa tu correo para confirmarla y luego inicia sesión.')
+      } else {
+        const { error } = await supabase().auth.signInWithPassword({ email, password })
+        if (error) throw error
+      }
+    } catch (e) {
+      setMsg(friendlyError(e instanceof Error ? e.message : 'Algo ha fallado'))
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <main>
+      <h1>{mode === 'in' ? 'Iniciar sesión' : 'Crear cuenta'}</h1>
+      <p className="muted">Con cuenta, tu progreso se sincroniza y ves lo
+        mismo en todos tus navegadores. Sin cuenta sigues en modo local.</p>
+      <label className="field">Correo
+        <input className="write" type="email" autoComplete="email" value={email}
+          onChange={e => setEmail(e.target.value)} placeholder="tu@correo.es" />
+      </label>
+      <label className="field">Contraseña
+        <input className="write" type="password"
+          autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+          value={password} onChange={e => setPassword(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && email && password) void submit() }} />
+      </label>
+      {msg && <p className="feedback bad">{msg}</p>}
+      <button className="primary" disabled={busy || !email || !password} onClick={() => void submit()}>
+        {mode === 'in' ? 'Iniciar sesión' : 'Crear cuenta'}
+      </button>
+      <button className="ghost" onClick={() => { setMode(mode === 'in' ? 'up' : 'in'); setMsg('') }}>
+        {mode === 'in' ? '¿No tienes cuenta? Créala' : '¿Ya tienes cuenta? Inicia sesión'}
+      </button>
     </main>
   )
 }

@@ -76,3 +76,6 @@ nav button.active { color: var(--accent); font-weight: bold; box-shadow: inset 0
   background: var(--card); color: var(--ink); }
 .center { text-align: center; padding-top: 60px; }
 @media (min-width: 560px) { .lessons { grid-template-columns: 1fr 1fr; } }
+nav { grid-template-columns: repeat(4, 1fr); }
+.stats .sync { color: var(--muted); font-weight: normal; font-size: .85rem; }
+.field { display: grid; gap: 6px; margin-top: 14px; font-weight: bold; }
